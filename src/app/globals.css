@@ -1,0 +1,123 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --foreground-rgb: 255, 255, 255; /* White for dark mode */
+  --background-start-rgb: 0, 0, 0; /* Black */
+  --background-end-rgb: 37, 37, 37; /* Dark Gray (#252525) */
+  --color-icon: #FF1E00; /* Vivid red */
+}
+
+html, body {
+  overflow-x: hidden;
+}
+
+body {
+  color: rgb(var(--foreground-rgb));
+  background: radial-gradient(circle at center, rgb(var(--background-end-rgb)) 0%, rgb(var(--background-start-rgb)) 100%);
+  background-attachment: fixed;
+  min-height: 100vh;
+}
+
+/* Light Theme Overrides */
+html.light-theme body {
+  --foreground-rgb: 17, 17, 17;
+  background: #f3f4f6; /* Soft light gray background */
+}
+
+/* Override the dark dashboard background */
+html.light-theme .theme-bg-container {
+  background-color: #f3f4f6 !important;
+}
+html.light-theme .theme-bg-container > div {
+  opacity: 0.1 !important; /* Make the glows super subtle in light mode */
+  mix-blend-mode: normal !important;
+}
+
+/* Base Light Theme Card Overrides */
+html.light-theme .card-dark-glass {
+  background-color: rgba(255, 255, 255, 0.7) !important;
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  color: #111 !important;
+}
+
+html.light-theme h1, html.light-theme h2, html.light-theme h3, html.light-theme h4, html.light-theme h5, html.light-theme h6 {
+  color: #111 !important;
+}
+
+html.light-theme p, html.light-theme span {
+  color: #374151; /* gray-700 */
+}
+
+/* Ensure text-white utility classes adapt */
+html.light-theme .text-white {
+  color: #111 !important;
+}
+
+html.light-theme .text-gray-400 {
+  color: #4b5563 !important; /* gray-600 */
+}
+
+@layer components {
+  .btn-premium {
+    @apply bg-brand-gradient text-white font-bold rounded-xl hover:brightness-110 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 flex items-center justify-center gap-2 px-6 py-2.5 shadow-glow-primary;
+  }
+
+  .btn-premium-admin {
+    @apply bg-brand-gradient-admin text-white font-bold rounded-xl hover:brightness-125 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 flex items-center justify-center gap-2 px-6 py-2.5;
+  }
+
+  .btn-secondary {
+    @apply bg-white/10 text-white font-bold rounded-xl border border-white/20 hover:bg-white/20 active:scale-[0.98] transition-all duration-300 flex items-center justify-center gap-2 px-6 py-2.5 backdrop-blur-md;
+  }
+
+  .card-premium {
+    @apply bg-white/5 backdrop-blur-xl rounded-2xl md:rounded-3xl border border-white/10 overflow-hidden transition-all duration-500 shadow-xl;
+  }
+
+  .header-premium {
+    @apply relative overflow-hidden bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 md:p-10;
+  }
+
+  .card-dark-glass {
+    @apply bg-black/40 border border-white/5 backdrop-blur-xl shadow-2xl;
+  }
+
+  .card-light-glass {
+    @apply bg-white/70 border border-white/50 backdrop-blur-xl shadow-2xl text-gray-900;
+  }
+
+  .card-white-glass {
+    @apply bg-white/10 border border-white/20 backdrop-blur-xl shadow-lg;
+  }
+
+  .card-bg-light {
+    @apply bg-[#121212] border border-[#262626] backdrop-blur-2xl shadow-2xl;
+  }
+}
+
+@media (max-width: 640px) {
+  html {
+    font-size: 14px;
+  }
+}
+
+/* Custom discreet scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}

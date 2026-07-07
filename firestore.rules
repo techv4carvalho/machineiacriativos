@@ -1,0 +1,217 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper: Check if user is authenticated
+    function isAuth() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    // Helper: Get user email in lowercase
+    function getEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Helper: Check if user is an Admin Master
+    function isMaster() {
+      return isAuth() && exists(/databases/$(database)/documents/access-admin/$(getEmail()));
+    }
+
+    // Helper: Get user's profile data
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(getEmail())).data;
+    }
+
+    // Helper: Check if user is a member of a squad
+    function isEmailInSquad(email, squadName) {
+      return exists(/databases/$(database)/documents/squads/$(squadName)/members/$(email.lower()));
+    }
+
+    // Acess Admin Collection
+    match /access-admin/{email} {
+      allow read: if isAuth() && getEmail() == email.lower();
+      allow read, write: if isMaster();
+    }
+
+    // Users Collection
+    match /users/{email} {
+      allow read: if isAuth();
+      allow write: if isAuth() && getEmail() == email.lower();
+      allow write: if isMaster();
+      
+      match /{allSubcollections=**} {
+        allow read, write: if isAuth() && getEmail() == email.lower();
+        allow read, write: if isMaster();
+        allow read, write: if isAuth() && (
+          (getUserData().access_level == 'squad_adm' || getUserData().role == 'head') && (
+            getUserData().squad_name == get(/databases/$(database)/documents/users/$(email)).data.squad_name ||
+            isEmailInSquad(email, getUserData().squad_name)
+          )
+        );
+      }
+    }
+    
+    // Squads Collection
+    match /squads/{squadId} {
+      allow read: if isAuth();
+      allow write: if isMaster();
+      
+      match /members/{memberEmail} {
+        allow read: if isAuth();
+        allow write: if isMaster();
+      }
+    }
+
+    // Access Partner Collection (Client Access)
+    match /access-partner/{email} {
+      allow read: if isAuth();
+      allow write: if isAuth() && (isMaster() || exists(/databases/$(database)/documents/users/$(getEmail())));
+    }
+
+    // Partners (Clients) Collection
+    match /partners/{partnerId} {
+      function isPartnerAssigned() {
+        return isAuth() && (getEmail() in resource.data.assigned_to);
+      }
+      
+      function isPartnerSquadAdm() {
+        let userData = getUserData();
+        let isSquadAdm = isAuth() && (userData.access_level == 'squad_adm' || userData.role == 'head');
+        return isSquadAdm && (
+          (resource != null && (
+            userData.squad_name == resource.data.squad_name ||
+            isEmailInSquad(resource.data.created_by, userData.squad_name)
+          )) ||
+          (request.resource != null && (
+            userData.squad_name == request.resource.data.squad_name ||
+            isEmailInSquad(request.resource.data.created_by, userData.squad_name)
+          ))
+        );
+      }
+
+      function isPartnerCreator() {
+        return isAuth() && (
+          (resource != null && getEmail() == resource.data.created_by) ||
+          (request.resource != null && getEmail() == request.resource.data.created_by)
+        );
+      }
+
+      function isClientForPartner() {
+        let accessDoc = get(/databases/$(database)/documents/access-partner/$(getEmail()));
+        return accessDoc != null && accessDoc.data.projects != null && (partnerId in accessDoc.data.projects);
+      }
+
+      function isPartnerClient() {
+        let isDirectContact = isAuth() && resource != null && resource.data.email_contato != null && getEmail() == resource.data.email_contato.lower();
+        return isDirectContact || isClientForPartner();
+      }
+
+      function canManagePartnerMembers() {
+        let partnerData = get(/databases/$(database)/documents/partners/$(partnerId)).data;
+        let userData = getUserData();
+        let isSquadAdm = (userData.access_level == 'squad_adm' || userData.role == 'head');
+        return isAuth() && (
+          getEmail() == partnerData.created_by ||
+          (isSquadAdm && (
+            userData.squad_name == partnerData.squad_name ||
+            isEmailInSquad(partnerData.created_by, userData.squad_name)
+          ))
+        );
+      }
+
+      allow read, write: if isMaster();
+      
+      // Creation restricted to Master, Squad ADM, and the creator
+      allow create: if isAuth() && (
+        isMaster() || (
+          getUserData().access_level == 'squad_adm' && 
+          request.resource != null &&
+          getUserData().squad_name == request.resource.data.squad_name
+        ) || (
+          getUserData().access_level == 'collaborator' && 
+          request.resource != null && 
+          getEmail() == request.resource.data.created_by
+        )
+      );
+      
+      allow update, delete: if isMaster() || isPartnerSquadAdm() || isPartnerCreator();
+      
+      // Collaborators, assigned users, and the Partner Client themselves can read the partner doc
+      allow read: if isMaster() || (resource != null && isPartnerAssigned()) || isPartnerSquadAdm() || isPartnerCreator() || isPartnerClient();
+
+      // Subcollections (brandProfiles, styleGuides, projects, members)
+      match /members/{memberId} {
+        // All team members can see who else is in the team
+        allow read: if isAuth() && (
+          isMaster() || 
+          getEmail() in get(/databases/$(database)/documents/partners/$(partnerId)).data.assigned_to
+        );
+        // Master, Partner Creator, or Partner Coordinator can manage members
+        allow write: if isMaster() || canManagePartnerMembers();
+      }
+
+      match /{allSubcollections=**} {
+        allow read, write: if isMaster();
+        
+        // Dynamic check for nested resources using parent's assigned_to
+        allow read, write: if isAuth() && (
+          isClientForPartner() ||
+          getEmail() in get(/databases/$(database)/documents/partners/$(partnerId)).data.assigned_to ||
+          ((getUserData().access_level == 'squad_adm' || getUserData().role == 'head') && (
+            getUserData().squad_name == get(/databases/$(database)/documents/partners/$(partnerId)).data.squad_name ||
+            isEmailInSquad(get(/databases/$(database)/documents/partners/$(partnerId)).data.created_by, getUserData().squad_name)
+          )) ||
+          (resource != null && (getEmail() == resource.data.created_by || getEmail() == resource.data.userEmail)) ||
+          (request.resource != null && (getEmail() == request.resource.data.created_by || getEmail() == request.resource.data.userEmail))
+        );
+      }
+    }
+
+    // Global Collections (Legacy/Fallback)
+    match /projects/{projectId} {
+      allow read, write: if isMaster();
+      allow read, write: if isAuth() && (
+        (resource != null && getEmail() == resource.data.created_by) || 
+        (request.resource != null && getEmail() == request.resource.data.created_by) ||
+        ((getUserData().access_level == 'squad_adm' || getUserData().role == 'head') && (
+          (resource != null && (getUserData().squad_name == resource.data.squad_name || isEmailInSquad(resource.data.created_by, getUserData().squad_name))) ||
+          (request.resource != null && (getUserData().squad_name == request.resource.data.squad_name || isEmailInSquad(request.resource.data.created_by, getUserData().squad_name)))
+        ))
+      );
+    }
+
+    match /generated_images/{imageId} {
+      allow read, write: if isMaster();
+      allow read, write: if isAuth() && (
+        (resource != null && getEmail() == resource.data.userEmail) || 
+        (request.resource != null && getEmail() == request.resource.data.userEmail) ||
+        ((getUserData().access_level == 'squad_adm' || getUserData().role == 'head') && (
+          (resource != null && (getUserData().squad_name == resource.data.squad_name || isEmailInSquad(resource.data.userEmail, getUserData().squad_name))) ||
+          (request.resource != null && (getUserData().squad_name == request.resource.data.squad_name || isEmailInSquad(resource.data.userEmail, getUserData().squad_name)))
+        ))
+      );
+    }
+
+    // Collection Group rules for Dashboard Stats
+    match /{path=**}/projects/{projectId} {
+      allow read: if isMaster() || (isAuth() && (
+        (resource != null && getEmail() == resource.data.created_by) || 
+        ((getUserData().access_level == 'squad_adm' || getUserData().role == 'head') && resource != null && (
+          getUserData().squad_name == resource.data.squad_name ||
+          isEmailInSquad(resource.data.created_by, getUserData().squad_name)
+        ))
+      ));
+    }
+    
+    match /{path=**}/generated_images/{imageId} {
+      allow read: if isMaster() || (isAuth() && (
+        (resource != null && getEmail() == resource.data.userEmail) || 
+        ((getUserData().access_level == 'squad_adm' || getUserData().role == 'head') && resource != null && (
+          getUserData().squad_name == resource.data.squad_name ||
+          isEmailInSquad(resource.data.userEmail, getUserData().squad_name)
+        ))
+      ));
+    }
+  }
+}
